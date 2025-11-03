@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Social Comment Manager | 공식 홈페이지</title>
+  <meta name="description" content="Social Comment Manager는 YouTube와 Instagram 댓글을 통합 관리하고 모더레이션을 지원하는 SaaS 서비스입니다." />
+  <link rel="icon" href="/favicon.ico" />
+  <link rel="canonical" href="https://team-yun-chan.github.io/Medi_Comment_Manager/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Social Comment Manager" />
+  <meta property="og:description" content="댓글 통합 관리와 자동 모더레이션을 위한 인증용 홈페이지" />
+  <meta property="og:url" content="https://team-yun-chan.github.io/Medi_Comment_Manager/" />
+  <meta property="og:site_name" content="Social Comment Manager" />
+  <style>
+    :root { --bg: #0b0f19; --panel: #121829; --text: #e5e7eb; --muted: #9aa4b2; --brand: #66b3ff }
+    * { box-sizing: border-box }
+    html, body { margin: 0; padding: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; font-size: 18px }
+    body { background: linear-gradient(180deg, var(--bg), #0e1424 60%, #0b0f19); color: var(--text); line-height: 1.7 }
+    a { color: var(--brand); text-decoration: none }
+    a:hover { text-decoration: underline }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 24px }
+    header { position: sticky; top: 0; backdrop-filter: blur(6px); background: rgba(11,15,25,.7); border-bottom: 1px solid #1f2233; z-index: 10 }
+    .nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0 }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .3px; font-size: 20px }
+    .brand-badge { width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(135deg, #66b3ff, #a78bfa) }
+    .menu { display: flex; gap: 14px; flex-wrap: wrap; font-size: 17px }
+    .btn { display: inline-block; padding: 10px 14px; border-radius: 10px; background: #192035; border: 1px solid #27314e }
+    .btn-cta { background: linear-gradient(135deg, #66b3ff, #60a5fa); color: #061022; font-weight: 600; border: none }
+    main { padding: 24px 0 64px }
+    .card { background: var(--panel); border: 1px solid #1f2233; border-radius: 16px; padding: 20px; font-size: 17px }
+    h1 { font-size: 34px; line-height: 1.2; margin: 0 0 12px }
+    h2 { font-size: 24px; margin: 28px 0 10px }
+    .footer { color: var(--muted); font-size: 15px; padding: 36px 0; border-top: 1px solid #1f2233; margin-top: 48px }
+    .footer a { font-size: 18px; font-weight: 700; color: var(--brand) }
+    .footer a:hover { color: #9fd1ff }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true"></span>
+        <span>Social Comment Manager</span>
+      </div>
+      <nav class="menu" aria-label="주 메뉴">
+        <a class="btn" href="#about">서비스 소개</a>
+        <a class="btn" href="https://moonmeno.github.io/privacy-policy/" target="_blank">개인정보처리방침</a>
+        <a class="btn" href="https://moonmeno.github.io/privacy-policy/data-deletion/" target="_blank">데이터 삭제 안내</a>
+        <a class="btn" href="https://moonmeno.github.io/privacy-policy/terms/" target="_blank">서비스 약관</a>
+        <a class="btn" href="#contact">문의</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card">
+      <h1>댓글 통합 관리 SaaS, Social Comment Manager</h1>
+      <p>Social Comment Manager는 YouTube와 Instagram의 댓글을 한 곳에서 관리하고, AI 기반 모더레이션으로 안전한 커뮤니티를 돕는 플랫폼입니다.</p>
+      <ul>
+        <li><strong>애플리케이션 홈페이지:</strong> <a href="https://team-yun-chan.github.io/Medi_Comment_Manager/" target="_blank">team-yun-chan.github.io/Medi_Comment_Manager/</a></li>
+        <li><strong>개인정보처리방침:</strong> <a href="https://moonmeno.github.io/privacy-policy/" target="_blank">moonmeno.github.io/privacy-policy/</a></li>
+        <li><strong>데이터 삭제 안내:</strong> <a href="https://moonmeno.github.io/privacy-policy/data-deletion/" target="_blank">moonmeno.github.io/privacy-policy/data-deletion/</a></li>
+        <li><strong>서비스 약관:</strong> <a href="https://moonmeno.github.io/privacy-policy/terms/" target="_blank">moonmeno.github.io/privacy-policy/terms/</a></li>
+      </ul>
+      <p><strong>사용자 지원 이메일:</strong> <a href="mailto:anstkswjd@gmail.com">anstkswjd@gmail.com</a></p>
+      <p><strong>개발자 연락처:</strong> <a href="mailto:tjftkswjd@naver.com">tjftkswjd@naver.com</a></p>
+    </section>
+
+    <section class="card" style="text-align:center; margin-top:40px">
+      <h2>서비스 사용하기</h2>
+      <p>현재는 로컬 환경에서 임시로 실행 중입니다. 아래 버튼을 눌러 <code>http://localhost:3000</code> 으로 이동할 수 있습니다.</p>
+      <a href="http://localhost:3000" class="btn btn-cta" style="font-size:18px; padding:12px 20px; margin-top:12px; display:inline-block">서비스 사용하기 (임시)</a>
+      <p style="font-size:15px; color:var(--muted); margin-top:8px">* 추후 실제 서비스 주소로 변경 예정</p>
+    </section>
+
+    <footer class="wrap footer">
+      <div style="text-align:center">
+        <p>© 2025 Team Yun Chan • Social Comment Manager</p>
+        <div>
+          <a href="https://moonmeno.github.io/privacy-policy/" target="_blank">개인정보처리방침</a> ·
+          <a href="https://moonmeno.github.io/privacy-policy/data-deletion/" target="_blank">데이터 삭제 안내</a> ·
+          <a href="https://moonmeno.github.io/privacy-policy/terms/" target="_blank">서비스 약관</a> ·
+          <a href="#contact">문의</a>
+        </div>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>
