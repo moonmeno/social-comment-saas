@@ -314,7 +314,7 @@ async function filterQueuedComments(
     },
     select: { commentId: true },
   })
-  const alreadyQueued = new Set(existingActions.map((action) => action.commentId))
+  const alreadyQueued = new Set(existingActions.map(({ commentId }) => commentId))
 
   return candidates.filter((candidate) => !alreadyQueued.has(candidate.id))
 }
