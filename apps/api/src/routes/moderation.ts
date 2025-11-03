@@ -226,7 +226,7 @@ router.get('/actions', async (req: AuthRequest, res: Response) => {
       select: { id: true },
     });
 
-    const ruleIds = userRules.map((r) => r.id);
+    const ruleIds = userRules.map(({ id }: { id: string }) => id);
 
     const actions = await prisma.moderationAction.findMany({
       where: {
@@ -262,7 +262,7 @@ router.get('/stats', async (req: AuthRequest, res: Response) => {
       select: { id: true },
     });
 
-    const ruleIds = userRules.map((r) => r.id);
+    const ruleIds = userRules.map(({ id }: { id: string }) => id);
 
     const [totalActions, pendingActions, failedActions] = await Promise.all([
       prisma.moderationAction.count({

@@ -1,5 +1,9 @@
 import axios from 'axios'
-import type { Prisma } from '@prisma/client'
+import type {
+  Prisma,
+  YoutubeComment as YoutubeCommentRecord,
+  InstagramComment as InstagramCommentRecord,
+} from '@prisma/client'
 import { Job } from 'bullmq'
 import { prisma } from '../lib/prisma'
 import { CommentSyncJob } from '../queues'
@@ -74,7 +78,10 @@ async function syncYoutubeComments(userId: string, videoId: string) {
   const existingComments = await prisma.youtubeComment.findMany({
     where: { videoId },
   })
-  const existingMap = new Map(existingComments.map((comment) => [comment.commentId, comment]))
+  const existingMap = new Map<string, YoutubeCommentRecord>()
+  for (const comment of existingComments) {
+    existingMap.set(comment.commentId, comment)
+  }
 
   const upserts: Prisma.PrismaPromise<unknown>[] = []
   const queueMap = new Map<string, string>() // commentId -> text
@@ -110,14 +117,14 @@ async function syncYoutubeComments(userId: string, videoId: string) {
           videoId,
           text: topSnippet.textDisplay ?? '',
           authorName: topSnippet.authorDisplayName ?? 'Unknown',
-          authorChannelId: topSnippet.authorChannelId?.value,
+          authorChannelId: topSnippet.authorChannelId?.value ?? undefined,
           likeCount: topSnippet.likeCount ?? 0,
           publishedAt,
         },
         update: {
           text: topSnippet.textDisplay ?? '',
           authorName: topSnippet.authorDisplayName ?? 'Unknown',
-          authorChannelId: topSnippet.authorChannelId?.value,
+          authorChannelId: topSnippet.authorChannelId?.value ?? undefined,
           likeCount: topSnippet.likeCount ?? 0,
         },
       }),
@@ -139,14 +146,14 @@ async function syncYoutubeComments(userId: string, videoId: string) {
             parentId: topComment.id,
             text: replySnippet.textDisplay ?? '',
             authorName: replySnippet.authorDisplayName ?? 'Unknown',
-            authorChannelId: replySnippet.authorChannelId?.value,
+            authorChannelId: replySnippet.authorChannelId?.value ?? undefined,
             likeCount: replySnippet.likeCount ?? 0,
             publishedAt: new Date(replySnippet.publishedAt ?? Date.now()),
           },
           update: {
             text: replySnippet.textDisplay ?? '',
             authorName: replySnippet.authorDisplayName ?? 'Unknown',
-            authorChannelId: replySnippet.authorChannelId?.value,
+            authorChannelId: replySnippet.authorChannelId?.value ?? undefined,
             likeCount: replySnippet.likeCount ?? 0,
           },
         }),
@@ -209,7 +216,10 @@ async function syncInstagramComments(userId: string, mediaId: string, pageId: st
   const existing = await prisma.instagramComment.findMany({
     where: { mediaId: media.id },
   })
-  const existingMap = new Map(existing.map((comment) => [comment.commentId, comment]))
+  const existingMap = new Map<string, InstagramCommentRecord>()
+  for (const comment of existing) {
+    existingMap.set(comment.commentId, comment)
+  }
 
   const upserts: Prisma.PrismaPromise<unknown>[] = []
   const queueMap = new Map<string, string>()

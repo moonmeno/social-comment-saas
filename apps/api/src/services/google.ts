@@ -11,7 +11,7 @@ const oauth2Client = new google.auth.OAuth2(
 
 export class GoogleService {
   /**
-   * OAuth 로그??URL ?�성
+   * OAuth ë¡ê·¸??URL ?ì±
    */
   static getAuthUrl(state?: string): string {
     return oauth2Client.generateAuthUrl({
@@ -23,7 +23,7 @@ export class GoogleService {
   }
 
   /**
-   * Authorization Code�??�큰 교환
+   * Authorization Codeë¡?? í° êµí
    */
   static async exchangeCodeForTokens(code: string): Promise<GoogleTokens> {
     const { tokens } = await oauth2Client.getToken(code);
@@ -34,7 +34,7 @@ export class GoogleService {
 
     return {
       access_token: tokens.access_token,
-      refresh_token: tokens.refresh_token,
+      refresh_token: tokens.refresh_token ?? undefined,
       expires_in: tokens.expiry_date 
         ? Math.floor((tokens.expiry_date - Date.now()) / 1000) 
         : 3600,
@@ -44,7 +44,7 @@ export class GoogleService {
   }
 
   /**
-   * Refresh Token?�로 ??Access Token 발급
+   * Refresh Token?¼ë¡ ??Access Token ë°ê¸
    */
   static async refreshAccessToken(refreshToken: string): Promise<string> {
     oauth2Client.setCredentials({ refresh_token: refreshToken });
@@ -58,7 +58,7 @@ export class GoogleService {
   }
 
   /**
-   * ?�용???�보 가?�오�?   */
+   * ?¬ì©???ë³´ ê°?¸ì¤ê¸?   */
   static async getUserInfo(accessToken: string) {
     const response = await axios.get(
       'https://www.googleapis.com/oauth2/v2/userinfo',
@@ -70,7 +70,7 @@ export class GoogleService {
   }
 
   /**
-   * ??YouTube 채널 ?�보
+   * ??YouTube ì±ë ?ë³´
    */
   static async getMyChannels(accessToken: string) {
     oauth2Client.setCredentials({ access_token: accessToken });
@@ -85,7 +85,7 @@ export class GoogleService {
   }
 
   /**
-   * ?�정 비디?�의 ?��? 목록 (최�? 100�?
+   * ?¹ì  ë¹ë?¤ì ?ê? ëª©ë¡ (ìµë? 100ê°?
    */
   static async getVideoComments(
     accessToken: string,
@@ -113,24 +113,24 @@ export class GoogleService {
           videoId,
           text: topComment.snippet?.textDisplay || '',
           authorDisplayName: topComment.snippet?.authorDisplayName || 'Unknown',
-          authorChannelId: topComment.snippet?.authorChannelId?.value,
+          authorChannelId: topComment.snippet?.authorChannelId?.value ?? undefined,
           likeCount: topComment.snippet?.likeCount || 0,
           publishedAt: topComment.snippet?.publishedAt || new Date().toISOString(),
           updatedAt: topComment.snippet?.updatedAt || new Date().toISOString(),
         });
 
-        // ?��???추�?
+        // ?µê???ì¶ê?
         thread.replies?.comments?.forEach((reply) => {
           comments.push({
             id: reply.id!,
             videoId,
             text: reply.snippet?.textDisplay || '',
             authorDisplayName: reply.snippet?.authorDisplayName || 'Unknown',
-            authorChannelId: reply.snippet?.authorChannelId?.value,
+          authorChannelId: reply.snippet?.authorChannelId?.value ?? undefined,
             likeCount: reply.snippet?.likeCount || 0,
             publishedAt: reply.snippet?.publishedAt || new Date().toISOString(),
             updatedAt: reply.snippet?.updatedAt || new Date().toISOString(),
-            parentId: topComment.id,
+            parentId: topComment.id ?? undefined,
           });
         });
       }
@@ -143,7 +143,7 @@ export class GoogleService {
   }
 
   /**
-   * ?��? ??�� (youtube.force-ssl ?�코???�요)
+   * ?ê? ??  (youtube.force-ssl ?¤ì½???ì)
    */
   static async deleteComment(accessToken: string, commentId: string) {
     oauth2Client.setCredentials({ access_token: accessToken });
@@ -154,7 +154,7 @@ export class GoogleService {
   }
 
   /**
-   * ?��????��? ?�기
+   * ?ê????µê? ?¬ê¸°
    */
   static async replyToComment(
     accessToken: string,
@@ -178,7 +178,7 @@ export class GoogleService {
   }
 
   /**
-   * ?��? ?��?/보류 처리
+   * ?ê? ?¨ê?/ë³´ë¥ ì²ë¦¬
    */
   static async setModerationStatus(
     accessToken: string,
@@ -197,7 +197,7 @@ export class GoogleService {
   }
 
   /**
-   * 채널??최근 비디??목록
+   * ì±ë??ìµê·¼ ë¹ë??ëª©ë¡
    */
   static async getChannelVideos(
     accessToken: string,
