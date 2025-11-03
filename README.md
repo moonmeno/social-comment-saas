@@ -91,7 +91,7 @@ pnpm db:push
 pnpm dev
 
 # 개별 실행
-pnpm --filter @app/api dev      # API 서버 (포트 4000)
+pnpm --filter @app/api dev      # API 서버 (포트 3001)
 pnpm --filter @app/web dev       # 웹 앱 (포트 3000)
 pnpm --filter @app/worker dev    # 워커
 ```
@@ -162,7 +162,7 @@ GET  /webhooks/meta/logs  - Webhook 로그
 1. 프로젝트 생성
 2. YouTube Data API v3 활성화
 3. OAuth 클라이언트 생성 (웹 애플리케이션)
-4. 승인된 리디렉션 URI: `http://localhost:4000/auth/google/callback`
+4. 승인된 리디렉션 URI: `http://localhost:3001/auth/google/callback`
 5. 스코프:
    - `youtube.force-ssl`
    - `youtube.readonly`
@@ -172,7 +172,7 @@ GET  /webhooks/meta/logs  - Webhook 로그
 
 1. 앱 생성
 2. Instagram Basic Display 추가
-3. OAuth 리디렉션 URI: `http://localhost:4000/auth/meta/callback`
+3. OAuth 리디렉션 URI: `http://localhost:3001/auth/meta/callback`
 4. 권한:
    - `instagram_basic`
    - `instagram_manage_comments`
@@ -187,7 +187,7 @@ GET  /webhooks/meta/logs  - Webhook 로그
 ngrok 사용:
 
 ```bash
-ngrok http 4000
+ngrok http 3001
 
 # .env에 ngrok URL 추가
 WEBHOOK_PUBLIC_URL=https://your-ngrok-url.ngrok.io
@@ -289,7 +289,7 @@ pnpm dev
 ### 3. 접속
 
 - Web: http://localhost:3000
-- API: http://localhost:4000
+- API: http://localhost:3001
 
 ## 📝 다음 단계
 
