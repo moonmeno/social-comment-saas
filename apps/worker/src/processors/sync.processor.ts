@@ -1,40 +1,46 @@
+import axios from 'axios'
+import type { Prisma } from '@prisma/client'
 import { Job } from 'bullmq'
 import { prisma } from '../lib/prisma'
 import { CommentSyncJob } from '../queues'
 import { moderationQueue } from '../queues'
+import { config } from '../config'
+
+type QueueCandidate = {
+  id: string
+  text: string
+}
 
 /**
- * 댓글 동기화 작업 처리
- * 
- * API에서 댓글을 가져와 DB에 저장하고,
- * 새 댓글은 자동으로 모더레이션 큐에 추가
+ * 댓글 동기화 작업 엔트리포인트
+ *
+ * API 레이어에서 큐잉된 작업을 받아 실제 데이터를 동기화하고,
+ * 필요한 경우 모더레이션 큐에 추가한다.
  */
 export async function processCommentSyncJob(job: Job<CommentSyncJob>) {
   const { platform, userId, videoId, mediaId, pageId } = job.data
 
-  console.log(`[Sync] Syncing ${platform} comments for user ${userId}`)
+  console.log(`[Sync] Processing ${platform} sync job for user ${userId}`)
 
   try {
     if (platform === 'youtube' && videoId) {
       return await syncYoutubeComments(userId, videoId)
-    } else if (platform === 'instagram' && mediaId && pageId) {
-      return await syncInstagramComments(userId, mediaId, pageId)
-    } else {
-      throw new Error('Invalid sync job data')
     }
+
+    if (platform === 'instagram' && mediaId && pageId) {
+      return await syncInstagramComments(userId, mediaId, pageId)
+    }
+
+    throw new Error('Invalid sync job payload')
   } catch (error: any) {
-    console.error(`[Sync] Error:`, error)
+    console.error('[Sync] Job failed:', error)
     throw error
   }
 }
 
-/**
- * YouTube 댓글 동기화
- */
 async function syncYoutubeComments(userId: string, videoId: string) {
-  console.log(`[Sync] YouTube video: ${videoId}`)
+  console.log(`[Sync][YouTube] Video ${videoId}`)
 
-  // 1. Access Token 가져오기
   const account = await prisma.account.findUnique({
     where: {
       userId_provider: {
@@ -44,149 +50,285 @@ async function syncYoutubeComments(userId: string, videoId: string) {
     },
   })
 
-  if (!account || !account.accessToken) {
-    throw new Error('Google account not found or no access token')
+  if (!account?.accessToken) {
+    throw new Error('Google account not found or missing access token')
   }
 
-  console.log(`[Sync] 🔑 Got access token for user ${userId}`)
+  const { google } = await import('googleapis')
+  const youtube = google.youtube('v3')
 
-  // 2. YouTube API 호출 (Google Service import 필요)
-  // ⚠️ GoogleService를 import 해야 함!
-  console.log(`[Sync] 📡 Calling YouTube API...`)
-  
-  try {
-    // Google Service import
-    const { google } = await import('googleapis')
-    const youtube = google.youtube('v3')
+  const oauth2Client = new google.auth.OAuth2()
+  oauth2Client.setCredentials({ access_token: account.accessToken })
 
-    // Access Token으로 OAuth2 클라이언트 생성
-    const oauth2Client = new google.auth.OAuth2()
-    oauth2Client.setCredentials({ access_token: account.accessToken })
-
-    // YouTube API 호출
-    const response = await youtube.commentThreads.list({
-      auth: oauth2Client,
-      part: ['snippet'],
-      videoId: videoId,
-      maxResults: 100,
-      order: 'time',
-    })
-
-    const fetchedComments = response.data.items || []
-    console.log(`[Sync] ✅ Fetched ${fetchedComments.length} comments from YouTube`)
-
-    // 3. DB에 저장
-    let savedCount = 0
-    for (const thread of fetchedComments) {
-      const commentData = thread.snippet?.topLevelComment?.snippet
-      if (!commentData || !thread.id) continue
-
-      await prisma.youtubeComment.upsert({
-        where: { commentId: thread.id },
-        create: {
-          commentId: thread.id,
-          videoId: videoId,
-          text: commentData.textDisplay || '',
-          authorName: commentData.authorDisplayName || 'Unknown',
-          authorChannelId: commentData.authorChannelId?.value,
-          likeCount: commentData.likeCount || 0,
-          publishedAt: new Date(commentData.publishedAt!),
-        },
-        update: {
-          text: commentData.textDisplay || '',
-          likeCount: commentData.likeCount || 0,
-        },
-      })
-      savedCount++
-    }
-
-    console.log(`[Sync] ✅ Saved ${savedCount} comments to DB`)
-
-    // 4. DB에서 댓글 다시 조회
-    const existingComments = await prisma.youtubeComment.findMany({
-      where: { videoId },
-      orderBy: { publishedAt: 'desc' },
-      take: 50,
-    })
-
-    console.log(`[Sync] Found ${existingComments.length} existing YouTube comments`)
-
-    // 5. 새 댓글을 모더레이션 큐에 추가
-    let queuedCount = 0
-    for (const comment of existingComments) {
-      const alreadyProcessed = await prisma.moderationAction.findFirst({
-        where: { commentId: comment.commentId },
-      })
-
-      if (!alreadyProcessed) {
-        await moderationQueue.add('moderate-comment', {
-          commentId: comment.commentId,
-          commentText: comment.text,
-          platform: 'youtube',
-          userId,
-        })
-        queuedCount++
-      }
-    }
-
-    console.log(`[Sync] Queued ${queuedCount} YouTube comments for moderation`)
-
-    return {
-      success: true,
-      platform: 'youtube',
-      total: existingComments.length,
-      queued: queuedCount,
-    }
-  } catch (error: any) {
-    console.error(`[Sync] ❌ YouTube API Error:`, error.message)
-    throw error
-  }
-}
-
-/**
- * Instagram 댓글 동기화
- */
-async function syncInstagramComments(userId: string, mediaId: string, pageId: string) {
-  console.log(`[Sync] Instagram media: ${mediaId}`)
-
-  // TODO: Meta Graph API 호출하여 실제 댓글 가져오기
-  // const metaApi = ...
-  // const comments = await metaApi.getMediaComments(mediaId)
-
-  // 임시: 이미 DB에 있는 댓글만 확인
-  const existingComments = await prisma.instagramComment.findMany({
-    where: { mediaId },
-    orderBy: { timestamp: 'desc' },
-    take: 50,
+  const response = await youtube.commentThreads.list({
+    auth: oauth2Client,
+    part: ['snippet', 'replies'],
+    videoId,
+    maxResults: 100,
+    order: 'time',
   })
 
-  console.log(`[Sync] Found ${existingComments.length} existing Instagram comments`)
+  const threads = response.data.items ?? []
+  console.log(`[Sync][YouTube] Retrieved ${threads.length} threads`)
 
-  // 새 댓글을 모더레이션 큐에 추가
-  let queuedCount = 0
-  for (const comment of existingComments) {
-    // 이미 처리된 댓글은 스킵
-    const alreadyProcessed = await prisma.moderationAction.findFirst({
-      where: { commentId: comment.commentId },
-    })
+  const existingComments = await prisma.youtubeComment.findMany({
+    where: { videoId },
+  })
+  const existingMap = new Map(existingComments.map((comment) => [comment.commentId, comment]))
 
-    if (!alreadyProcessed) {
-      await moderationQueue.add('moderate-comment', {
-        commentId: comment.commentId,
-        commentText: comment.text,
-        platform: 'instagram',
-        userId,
-      })
-      queuedCount++
+  const upserts: Prisma.PrismaPromise<unknown>[] = []
+  const queueMap = new Map<string, string>() // commentId -> text
+
+  const registerCandidate = (id: string, text: string, snippetUpdatedAt?: string) => {
+    const existing = existingMap.get(id)
+    const updatedAtIso = snippetUpdatedAt ? new Date(snippetUpdatedAt).toISOString() : undefined
+    const existingUpdatedAtIso = existing?.updatedAt ? existing.updatedAt.toISOString() : undefined
+
+    const hasChanged =
+      !existing ||
+      existing.text !== text ||
+      (updatedAtIso && updatedAtIso !== existingUpdatedAtIso)
+
+    if (hasChanged) {
+      queueMap.set(id, text)
     }
   }
 
-  console.log(`[Sync] Queued ${queuedCount} Instagram comments for moderation`)
+  for (const thread of threads) {
+    const topComment = thread.snippet?.topLevelComment
+    const topSnippet = topComment?.snippet
+
+    if (!topComment?.id || !topSnippet) continue
+
+    const publishedAt = new Date(topSnippet.publishedAt ?? Date.now())
+
+    upserts.push(
+      prisma.youtubeComment.upsert({
+        where: { commentId: topComment.id },
+        create: {
+          commentId: topComment.id,
+          videoId,
+          text: topSnippet.textDisplay ?? '',
+          authorName: topSnippet.authorDisplayName ?? 'Unknown',
+          authorChannelId: topSnippet.authorChannelId?.value,
+          likeCount: topSnippet.likeCount ?? 0,
+          publishedAt,
+        },
+        update: {
+          text: topSnippet.textDisplay ?? '',
+          authorName: topSnippet.authorDisplayName ?? 'Unknown',
+          authorChannelId: topSnippet.authorChannelId?.value,
+          likeCount: topSnippet.likeCount ?? 0,
+        },
+      }),
+    )
+
+    registerCandidate(topComment.id, topSnippet.textDisplay ?? '', topSnippet.updatedAt ?? undefined)
+
+    const replies = thread.replies?.comments ?? []
+    for (const reply of replies) {
+      const replySnippet = reply.snippet
+      if (!reply?.id || !replySnippet) continue
+
+      upserts.push(
+        prisma.youtubeComment.upsert({
+          where: { commentId: reply.id },
+          create: {
+            commentId: reply.id,
+            videoId,
+            parentId: topComment.id,
+            text: replySnippet.textDisplay ?? '',
+            authorName: replySnippet.authorDisplayName ?? 'Unknown',
+            authorChannelId: replySnippet.authorChannelId?.value,
+            likeCount: replySnippet.likeCount ?? 0,
+            publishedAt: new Date(replySnippet.publishedAt ?? Date.now()),
+          },
+          update: {
+            text: replySnippet.textDisplay ?? '',
+            authorName: replySnippet.authorDisplayName ?? 'Unknown',
+            authorChannelId: replySnippet.authorChannelId?.value,
+            likeCount: replySnippet.likeCount ?? 0,
+          },
+        }),
+      )
+
+      registerCandidate(reply.id, replySnippet.textDisplay ?? '', replySnippet.updatedAt ?? undefined)
+    }
+  }
+
+  if (upserts.length) {
+    await prisma.$transaction(upserts)
+  }
+
+  console.log(`[Sync][YouTube] Upserted ${upserts.length} comments (including replies)`)
+
+  const queueCandidates = await filterQueuedComments(Array.from(queueMap.entries()), 'youtube')
+
+  await enqueueModeration(queueCandidates, 'youtube', userId)
 
   return {
     success: true,
-    platform: 'instagram',
-    total: existingComments.length,
-    queued: queuedCount,
+    platform: 'youtube' as const,
+    total: upserts.length,
+    queued: queueCandidates.length,
   }
+}
+
+async function syncInstagramComments(userId: string, mediaId: string, pageId: string) {
+  console.log(`[Sync][Instagram] Media ${mediaId} (page ${pageId})`)
+
+  const media = await prisma.instagramMedia.findFirst({
+    where: {
+      OR: [{ id: mediaId }, { mediaId }],
+      page: { userId, id: pageId },
+    },
+    include: {
+      page: true,
+    },
+  })
+
+  if (!media?.page) {
+    throw new Error('Instagram media or page not found for user')
+  }
+
+  const response = await axios.get(
+    `https://graph.facebook.com/${config.meta.graphVersion}/${media.mediaId}/comments`,
+    {
+      params: {
+        access_token: media.page.accessToken,
+        fields:
+          'id,text,username,timestamp,like_count,hidden,replies{id,text,username,timestamp,like_count}',
+        limit: 100,
+      },
+    },
+  )
+
+  const fetched = response.data?.data ?? []
+  console.log(`[Sync][Instagram] Retrieved ${fetched.length} comments`)
+
+  const existing = await prisma.instagramComment.findMany({
+    where: { mediaId: media.id },
+  })
+  const existingMap = new Map(existing.map((comment) => [comment.commentId, comment]))
+
+  const upserts: Prisma.PrismaPromise<unknown>[] = []
+  const queueMap = new Map<string, string>()
+
+  const registerCandidate = (id: string, text: string, hidden: boolean, likeCount: number) => {
+    const existingComment = existingMap.get(id)
+    const hasChanged =
+      !existingComment ||
+      existingComment.text !== text ||
+      existingComment.hidden !== hidden ||
+      existingComment.likeCount !== likeCount
+
+    if (hasChanged) {
+      queueMap.set(id, text)
+    }
+  }
+
+  const upsertComment = (comment: any, parentId?: string) => {
+    if (!comment?.id) return
+
+    const text = comment.text ?? ''
+    const username = comment.username ?? 'unknown'
+    const likeCount = comment.like_count ?? 0
+    const hidden = Boolean(comment.hidden)
+    const timestamp = new Date(comment.timestamp ?? Date.now())
+
+    upserts.push(
+      prisma.instagramComment.upsert({
+        where: { commentId: comment.id },
+        create: {
+          commentId: comment.id,
+          mediaId: media.id,
+          parentId,
+          text,
+          username,
+          hidden,
+          likeCount,
+          timestamp,
+        },
+        update: {
+          text,
+          username,
+          hidden,
+          likeCount,
+        },
+      }),
+    )
+
+    registerCandidate(comment.id, text, hidden, likeCount)
+
+    const replies = Array.isArray(comment.replies?.data) ? comment.replies.data : []
+    for (const reply of replies) {
+      upsertComment(reply, comment.id)
+    }
+  }
+
+  for (const comment of fetched) {
+    upsertComment(comment)
+  }
+
+  if (upserts.length) {
+    await prisma.$transaction(upserts)
+  }
+
+  console.log(`[Sync][Instagram] Upserted ${upserts.length} comments (including replies)`)
+
+  const queueCandidates = await filterQueuedComments(Array.from(queueMap.entries()), 'instagram')
+
+  await enqueueModeration(queueCandidates, 'instagram', userId)
+
+  return {
+    success: true,
+    platform: 'instagram' as const,
+    total: upserts.length,
+    queued: queueCandidates.length,
+  }
+}
+
+async function filterQueuedComments(
+  entries: Array<[string, string]>,
+  platform: 'youtube' | 'instagram',
+) {
+  if (!entries.length) {
+    return [] as QueueCandidate[]
+  }
+
+  const candidates = entries.map(([id, text]) => ({ id, text }))
+  const existingActions = await prisma.moderationAction.findMany({
+    where: {
+      platform,
+      commentId: { in: candidates.map((c) => c.id) },
+    },
+    select: { commentId: true },
+  })
+  const alreadyQueued = new Set(existingActions.map((action) => action.commentId))
+
+  return candidates.filter((candidate) => !alreadyQueued.has(candidate.id))
+}
+
+async function enqueueModeration(
+  candidates: QueueCandidate[],
+  platform: 'youtube' | 'instagram',
+  userId: string,
+) {
+  if (!candidates.length) {
+    console.log(`[Sync][${platform}] No moderation jobs queued`)
+    return
+  }
+
+  for (const candidate of candidates) {
+    await moderationQueue.add('moderate-comment', {
+      commentId: candidate.id,
+      commentText: candidate.text,
+      platform,
+      userId,
+    })
+  }
+
+  console.log(
+    `[Sync][${platform}] Queued ${candidates.length} moderation job${candidates.length > 1 ? 's' : ''}`,
+  )
 }

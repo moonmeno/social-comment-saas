@@ -3,16 +3,20 @@ import { prisma } from '../lib/prisma'
 import { getModerationEngine } from '../services/moderation'
 import { ModerationJob } from '../queues'
 
+type ModerationActionType = 'hide' | 'delete' | 'reply'
+
 /**
- * 모더레이션 작업 처리
+ * Moderation job processor
+ *
+ * Evaluates the comment against the user's rules, logs the matches,
+ * and executes the highest-priority automated action.
  */
 export async function processModerationJob(job: Job<ModerationJob>) {
   const { commentId, commentText, platform, userId } = job.data
 
-  console.log(`[Moderation] Processing comment: ${commentId}`)
+  console.log(`[Moderation] Processing comment ${commentId}`)
 
   try {
-    // 1. 사용자의 활성 규칙 가져오기
     const rules = await prisma.moderationRule.findMany({
       where: {
         userId,
@@ -22,122 +26,135 @@ export async function processModerationJob(job: Job<ModerationJob>) {
     })
 
     if (rules.length === 0) {
-      console.log(`[Moderation] No rules found for user ${userId}`)
+      console.log(`[Moderation] No active rules for user ${userId}`)
       return { skipped: true, reason: 'no_rules' }
     }
 
-    // 2. 모더레이션 엔진으로 분석
     const engine = getModerationEngine()
     const result = await engine.analyze(commentText, platform, rules as any)
 
-    console.log(`[Moderation] Analysis result:`, {
+    console.log('[Moderation] Rule evaluation:', {
       shouldModerate: result.shouldModerate,
-      matchedRules: result.matchedRules.length,
+      matches: result.matchedRules.length,
       suggestedAction: result.suggestedAction,
     })
 
-    // 3. 매칭된 규칙이 없으면 종료
     if (!result.shouldModerate || result.matchedRules.length === 0) {
       return { skipped: true, reason: 'no_match' }
     }
 
-    // 4. 액션 로그 기록
-    const actions = []
+    const actionIdsByType = new Map<ModerationActionType, string[]>()
+    const createdActions = []
+
     for (const match of result.matchedRules) {
-      const action = await prisma.moderationAction.create({
+      const actionType = match.action as ModerationActionType
+
+      const actionRecord = await prisma.moderationAction.create({
         data: {
           ruleId: match.ruleId,
           commentId,
           platform,
-          action: match.action,
+          action: actionType,
           status: 'pending',
         },
       })
-      actions.push(action)
+
+      createdActions.push(actionRecord)
+      const list = actionIdsByType.get(actionType) ?? []
+      list.push(actionRecord.id)
+      actionIdsByType.set(actionType, list)
     }
 
-    // 5. 실제 액션 실행 (제안된 액션 기준)
-    if (result.suggestedAction) {
-      await executeAction(
-        commentId,
-        platform,
-        result.suggestedAction,
-        userId,
-        actions[0].id
-      )
+    const suggestedAction = result.suggestedAction as ModerationActionType | undefined
+
+    if (suggestedAction) {
+      const targetActionIds = actionIdsByType.get(suggestedAction) ?? []
+      if (targetActionIds.length > 0) {
+        await executeAction(commentId, platform, suggestedAction, userId, targetActionIds)
+      }
+
+      // Mark lower-priority actions as completed (skipped)
+      for (const [actionType, ids] of actionIdsByType.entries()) {
+        if (actionType === suggestedAction) continue
+        await prisma.moderationAction.updateMany({
+          where: { id: { in: ids } },
+          data: {
+            status: 'done',
+            error: 'skipped_due_to_priority',
+          },
+        })
+      }
+    } else {
+      // No automated action selected; close out logs to avoid pending backlog
+      await prisma.moderationAction.updateMany({
+        where: { id: { in: createdActions.map((action) => action.id) } },
+        data: {
+          status: 'done',
+          error: 'no_automated_action',
+        },
+      })
     }
 
     return {
       success: true,
       matchedRules: result.matchedRules.length,
-      action: result.suggestedAction,
+      action: suggestedAction,
     }
   } catch (error: any) {
-    console.error(`[Moderation] Error processing comment ${commentId}:`, error)
+    console.error(`[Moderation] Failed to process comment ${commentId}:`, error)
     throw error
   }
 }
 
-/**
- * 액션 실행
- */
 async function executeAction(
   commentId: string,
   platform: 'youtube' | 'instagram',
-  action: 'hide' | 'delete' | 'reply',
+  action: ModerationActionType,
   userId: string,
-  actionLogId: string
+  actionLogIds: string[],
 ) {
+  if (actionLogIds.length === 0) return
+
   try {
-    console.log(`[Action] Executing ${action} on ${platform} comment ${commentId}`)
+    console.log(`[Action] Executing ${action} for ${platform} comment ${commentId}`)
 
-    // TODO: 실제 API 호출
-    // - YouTube: Google API
-    // - Instagram: Meta Graph API
-    // 
-    // 지금은 DB만 업데이트
-
-    if (platform === 'youtube') {
-      // await googleApi.deleteComment(commentId)
-      // await prisma.youtubeComment.delete({ where: { commentId } })
-    } else if (platform === 'instagram') {
-      if (action === 'hide') {
-        // await metaApi.hideComment(commentId)
-        await prisma.instagramComment.update({
-          where: { commentId },
-          data: { hidden: true },
-        })
-      } else if (action === 'delete') {
-        // await metaApi.deleteComment(commentId)
-        // await prisma.instagramComment.delete({ where: { commentId } })
-      }
+    // TODO:
+    //  - YouTube: invoke Google API for delete/hide/reply
+    //  - Instagram: invoke Meta Graph API for hide/delete/reply
+    // For now we only reflect the state in the local database where possible.
+    if (platform === 'instagram' && action === 'hide') {
+      await prisma.instagramComment.updateMany({
+        where: { commentId },
+        data: { hidden: true },
+      })
     }
 
-    // 액션 로그 업데이트
-    await prisma.moderationAction.update({
-      where: { id: actionLogId },
-      data: { status: 'done' },
-    })
+    await prisma.$transaction([
+      prisma.moderationAction.updateMany({
+        where: { id: { in: actionLogIds } },
+        data: {
+          status: 'done',
+          error: null,
+        },
+      }),
+      prisma.auditLog.create({
+        data: {
+          userId,
+          platform,
+          entityType: 'comment',
+          entityId: commentId,
+          action: `auto_${action}`,
+          meta: { moderationActions: actionLogIds },
+        },
+      }),
+    ])
 
-    // 감사 로그
-    await prisma.auditLog.create({
-      data: {
-        userId,
-        platform,
-        entityType: 'comment',
-        entityId: commentId,
-        action: `auto_${action}`,
-        meta: { moderationAction: actionLogId },
-      },
-    })
-
-    console.log(`[Action] Successfully executed ${action}`)
+    console.log(`[Action] ${action} completed for ${commentId}`)
   } catch (error: any) {
-    console.error(`[Action] Failed to execute ${action}:`, error)
+    console.error(`[Action] Failed to execute ${action} for ${commentId}:`, error)
 
-    // 실패 로그
-    await prisma.moderationAction.update({
-      where: { id: actionLogId },
+    await prisma.moderationAction.updateMany({
+      where: { id: { in: actionLogIds } },
       data: {
         status: 'failed',
         error: error.message,
